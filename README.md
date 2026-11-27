@@ -48,3 +48,21 @@ Lệnh này ghép `src/index.html`, `src/studio.js`, `src/gen.js`, `src/fabric.j
 | `src/gen.js` | Bộ sinh mẫu theo mùa |
 | `src/fabric.js` | Thay vải giữ nếp gấp (đũa thần, cọ, phủ vải) |
 | `assets/` | Logo, biểu tượng app |
+
+## Phím tắt
+
+Bấm **⌨ Phím tắt** trong trình chỉnh (hoặc F1, `?`) để xem bảng đầy đủ. Trên Mac dùng ⌘ thay cho Ctrl.
+
+| Phím | Việc |
+|---|---|
+| Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Hoàn tác / làm lại (đổi mẫu, chữ, màu, cắt ảnh, thay vải…) |
+| Ctrl+S | Tải ngay ảnh đang chỉnh (JPG 1920 px) |
+| Ctrl+C | Chép ảnh đang chỉnh, dán thẳng vào Zalo, Messenger, Word |
+| Ctrl+X | Cắt ảnh gốc đang chọn khỏi danh sách (đã chép sẵn) |
+| Ctrl+V | Dán ảnh vừa chép / ảnh chụp màn hình vào danh sách |
+| Ctrl+O | Chọn ảnh từ máy |
+| Mũi tên, + / − | Dời ảnh (Shift: nhanh), phóng to / thu nhỏ |
+| R · Delete · Esc | Mẫu ngẫu nhiên · bỏ miếng che mặt cuối · quay lại / đóng |
+| Trong Thay vải | Ctrl+Z/Y vùng chọn, Ctrl+A chọn hết, W đũa thần, B cọ, Ctrl+V dán ảnh vải, Ctrl+Enter áp dụng, Esc huỷ |
+
+Đang gõ trong ô chữ thì Ctrl+Z/X/C/V là của ô chữ.
