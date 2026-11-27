@@ -350,6 +350,7 @@ const themeChips = (cur, pick) => chips(THEMES.map(t => [t.id, t.name, t.paper =
 const formatChips = (cur, pick) => chips(Object.keys(FORMATS).map(k => [k, k === '4:5' ? '4:5 Dọc' : k === '1:1' ? '1:1 Vuông' : '9:16 Story']), cur, pick, 'Khổ ảnh');
 
 async function photos() {
+  histSoon();
   const input = el('input', { type: 'file', id: 'files', multiple: true, accept: 'image/*,.heic,.heif' }), msg = el('div');
   input.onchange = async () => {
     const list = [...input.files]; if (!list.length) return;
@@ -423,7 +424,7 @@ function gallery() {
 function editor() {
   thumbRun++;
   const s = PS.spec, preview = el('canvas', { className: 'preview' }), out = el('div');
-  const draw = () => { const c = renderSpec(s, PS.photos, PS.assets, .5, false); preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0); };
+  const draw = () => { histSoon(); const c = renderSpec(s, PS.photos, PS.assets, .5, false); preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0); };
   let timer; const redraw = () => { clearTimeout(timer); timer = setTimeout(draw, 40); };
   const tr = () => s.trans[s.main];
   // kéo trên ảnh: dời ảnh, hoặc dời miếng che mặt nếu đang ở chế độ che mặt
@@ -480,7 +481,7 @@ function editor() {
   const save = el('button', { type: 'button', className: 'btn', textContent: 'Tải ảnh này' }); save.onclick = () => exportMany([s], out);
   const all = PS.photos.length > 1 ? btn(`Áp dụng cho cả ${PS.photos.length} ảnh`, () => exportMany(PS.photos.map((_, i) => ({ ...s, main: i, covers: i === s.main ? s.covers : [] })), out)) : '';
   view.append(el('div', { className: 'bar' }, btn('← Chọn mẫu khác', () => { PS.spec = null; photos(); })), el('div', { className: 'previewBox' }, preview),
-    el('div', { className: 'bar', style: 'margin-top:12px' }, randomButton('🎲 Mẫu khác'), save, all), out, genBox, textBox, imgBox, coverBox, logoBox, colorBox, look);
+    el('div', { className: 'bar', style: 'margin-top:12px' }, randomButton('🎲 Mẫu khác'), save, all, btn('⌨ Phím tắt', showKeys)), out, genBox, textBox, imgBox, coverBox, logoBox, colorBox, look);
   draw();
 }
 async function exportMany(specs, out) {

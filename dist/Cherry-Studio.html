@@ -59,6 +59,9 @@ h3 { font:600 22px/1.2 "Great Vibes", cursive; color:var(--navy); margin:18px 0 
 .range .val { text-align:right; color:var(--muted); font-size:13px; }
 .ticks label { display:flex; align-items:center; gap:6px; margin:8px 0; }
 .ticks input { accent-color:var(--green); width:18px; height:18px; }
+#toast { position:fixed; left:50%; bottom:24px; transform:translate(-50%,20px); background:#3B2F33; color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; pointer-events:none; transition:.2s; z-index:80; max-width:90vw; }
+#toast.on { opacity:1; transform:translate(-50%,0); }
+table.keys { width:100%; border-collapse:collapse; margin:8px 0; font-size:14px; } table.keys td { padding:6px 4px; border-bottom:1px solid #eee; vertical-align:top; } kbd { background:#f6f0f2; border:1px solid #ddd; border-bottom-width:2px; border-radius:5px; padding:2px 6px; font:600 12px/1.6 ui-monospace,monospace; white-space:nowrap; }
 .fxModal { position:fixed; inset:0; z-index:50; background:rgba(40,20,30,.55); display:flex; align-items:flex-start; justify-content:center; overflow:auto; padding:16px; }
 .fxBody { background:var(--white); border-radius:14px; padding:14px; width:min(1100px,100%); display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
 .fxLeft { text-align:center; } .fxCanvas { max-width:100%; max-height:78vh; touch-action:none; cursor:crosshair; border-radius:8px; border:1px solid var(--line); }
@@ -431,6 +434,7 @@ const themeChips = (cur, pick) => chips(THEMES.map(t => [t.id, t.name, t.paper =
 const formatChips = (cur, pick) => chips(Object.keys(FORMATS).map(k => [k, k === '4:5' ? '4:5 Dọc' : k === '1:1' ? '1:1 Vuông' : '9:16 Story']), cur, pick, 'Khổ ảnh');
 
 async function photos() {
+  histSoon();
   const input = el('input', { type: 'file', id: 'files', multiple: true, accept: 'image/*,.heic,.heif' }), msg = el('div');
   input.onchange = async () => {
     const list = [...input.files]; if (!list.length) return;
@@ -504,7 +508,7 @@ function gallery() {
 function editor() {
   thumbRun++;
   const s = PS.spec, preview = el('canvas', { className: 'preview' }), out = el('div');
-  const draw = () => { const c = renderSpec(s, PS.photos, PS.assets, .5, false); preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0); };
+  const draw = () => { histSoon(); const c = renderSpec(s, PS.photos, PS.assets, .5, false); preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0); };
   let timer; const redraw = () => { clearTimeout(timer); timer = setTimeout(draw, 40); };
   const tr = () => s.trans[s.main];
   // kéo trên ảnh: dời ảnh, hoặc dời miếng che mặt nếu đang ở chế độ che mặt
@@ -561,7 +565,7 @@ function editor() {
   const save = el('button', { type: 'button', className: 'btn', textContent: 'Tải ảnh này' }); save.onclick = () => exportMany([s], out);
   const all = PS.photos.length > 1 ? btn(`Áp dụng cho cả ${PS.photos.length} ảnh`, () => exportMany(PS.photos.map((_, i) => ({ ...s, main: i, covers: i === s.main ? s.covers : [] })), out)) : '';
   view.append(el('div', { className: 'bar' }, btn('← Chọn mẫu khác', () => { PS.spec = null; photos(); })), el('div', { className: 'previewBox' }, preview),
-    el('div', { className: 'bar', style: 'margin-top:12px' }, randomButton('🎲 Mẫu khác'), save, all), out, genBox, textBox, imgBox, coverBox, logoBox, colorBox, look);
+    el('div', { className: 'bar', style: 'margin-top:12px' }, randomButton('🎲 Mẫu khác'), save, all, btn('⌨ Phím tắt', showKeys)), out, genBox, textBox, imgBox, coverBox, logoBox, colorBox, look);
   draw();
 }
 async function exportMany(specs, out) {
@@ -919,22 +923,25 @@ async function fabricEditor(photoIndex, onDone) {
     else cx.drawImage(applyFabric(src, maskC, st.fabric, st), 0, 0);
   }, 60); };
   const pt = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * w), Math.round((e.clientY - r.top) / r.height * h)]; };
-  let painting = false;
+  let painting = false, maskPast = [], maskFut = [];
+  const pushMask = () => { maskPast.push(mask.slice()); if (maskPast.length > 40) maskPast.shift(); maskFut = []; };
+  const swapMask = back => { const from = back ? maskPast : maskFut, to = back ? maskFut : maskPast; if (!from.length) { toast(back ? 'Không còn gì để hoàn tác' : 'Không còn gì để làm lại'); return; } to.push(mask.slice()); mask.set(from.pop()); st.view = 'mask'; viewBtns(); draw(); toast(back ? '↶ Đã hoàn tác vùng chọn' : '↷ Đã làm lại vùng chọn'); };
   cv.onpointerdown = e => { const [x0, y0] = pt(e); if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= h) return;
-    if (st.tool === 'wand') { magicWand(srcData, mask, w, h, x0, y0, st.tol, st.add); tidyMask(mask, w, h); st.view = 'mask'; viewBtns(); draw(); }
-    else { painting = true; cv.setPointerCapture(e.pointerId); brushAt(mask, w, h, x0, y0, st.brush, st.add); st.view = 'mask'; viewBtns(); draw(); } };
+    if (st.tool === 'wand') { pushMask(); magicWand(srcData, mask, w, h, x0, y0, st.tol, st.add); tidyMask(mask, w, h); st.view = 'mask'; viewBtns(); draw(); }
+    else { pushMask(); painting = true; cv.setPointerCapture(e.pointerId); brushAt(mask, w, h, x0, y0, st.brush, st.add); st.view = 'mask'; viewBtns(); draw(); } };
   cv.onpointermove = e => { if (!painting) return; const [x0, y0] = pt(e); brushAt(mask, w, h, x0, y0, st.brush, st.add); draw(); };
   cv.onpointerup = cv.onpointercancel = () => { painting = false; };
   const btn = (t, f, cls = 'btn line') => { const b = el('button', { type: 'button', className: cls, textContent: t }); b.onclick = f; return b; };
   const toolBar = el('div', { className: 'bar' }); const viewBar = el('div', { className: 'bar' });
   const toolBtns = () => toolBar.replaceChildren(...[['wand', '🪄 Đũa thần'], ['brush', '🖌 Cọ']].map(([k, t]) => { const b = btn(t, () => { st.tool = k; toolBtns(); }); b.setAttribute('aria-pressed', st.tool === k); return b; }),
     ...[[true, '+ Thêm vùng'], [false, '− Bớt vùng']].map(([k, t]) => { const b = btn(t, () => { st.add = k; toolBtns(); }); b.setAttribute('aria-pressed', st.add === k); return b; }),
-    btn('Xoá chọn', () => { mask.fill(0); draw(); }));
+    btn('Xoá chọn', () => { pushMask(); mask.fill(0); draw(); }));
   const viewBtns = () => viewBar.replaceChildren(...[['mask', 'Xem vùng chọn'], ['result', 'Xem kết quả']].map(([k, t]) => { const b = btn(t, () => { st.view = k; viewBtns(); draw(); }); b.setAttribute('aria-pressed', st.view === k); return b; }));
   toolBtns(); viewBtns();
   const fabricIn = el('input', { type: 'file', accept: 'image/*', id: 'fxFabric' });
   const fabricInfo = el('span', { className: 'sub', textContent: 'Chưa chọn vải — đang dùng màu.' });
-  fabricIn.onchange = async () => { const f = fabricIn.files[0]; if (!f) return; const im = await readPhoto(f); st.fabric = tileFabric(fitImage(im, 900)); st.fabricHi = tileFabric(fitImage(im, 2400)); st.fabricName = f.name; fabricInfo.textContent = 'Vải: ' + f.name; st.view = 'result'; viewBtns(); draw(); };
+  const setFabricFile = async f => { const im = await readPhoto(f); st.fabric = tileFabric(fitImage(im, 900)); st.fabricHi = tileFabric(fitImage(im, 2400)); st.fabricName = f.name; fabricInfo.textContent = 'Vải: ' + (f.name || 'ảnh dán'); st.view = 'result'; viewBtns(); draw(); };
+  fabricIn.onchange = () => { const f = fabricIn.files[0]; if (f) setFabricFile(f); };
   const fromPhotos = el('div', { className: 'bar' }, ...PS.photos.map((q, k) => k === photoIndex ? '' : btn('Lấy vải từ ảnh ' + (k + 1), () => { st.fabric = q.lo; st.fabricHi = q.hi; fabricInfo.textContent = 'Vải: ảnh ' + (k + 1); st.view = 'result'; viewBtns(); draw(); })));
   const color = el('input', { type: 'color', value: st.color }); color.oninput = () => { st.color = color.value; st.fabric = null; st.fabricHi = null; fabricInfo.textContent = 'Đang dùng màu ' + color.value; st.view = 'result'; viewBtns(); draw(); };
   const body = el('div', { className: 'fxBody' },
@@ -953,7 +960,16 @@ async function fabricEditor(photoIndex, onDone) {
       el('div', { className: 'bar' }, btn('Áp dụng vào ảnh', apply, 'btn'), btn('Huỷ', close), p.original ? btn('Trả về ảnh gốc', () => { PS.photos[photoIndex] = p.original; close(); onDone(); }) : ''),
       el('p', { className: 'sub', textContent: 'Ảnh đã thay vải chỉ dùng làm ảnh minh hoạ mẫu mới. Kiểm lại trước khi đăng; chi tiết dáng (cổ, đường smock) vẫn là của ảnh gốc.' })));
   const dlg = el('div', { className: 'fxModal', role: 'dialog', 'aria-label': 'Thay vải' }, body);
-  function close() { dlg.remove(); document.body.style.overflow = ''; }
+  function close() { dlg.remove(); document.body.style.overflow = ''; window.FX_KEYS = window.FX_PASTE = null; }
+  window.FX_PASTE = f => { setFabricFile(f).then(() => toast('📋 Đã dán ảnh vải')); };
+  window.FX_KEYS = (e, mod, k) => {
+    if (k === 'escape') { close(); return true; }
+    if (mod && k === 'enter') { apply(); return true; }
+    if (mod && k === 'z') { swapMask(!e.shiftKey); return true; }
+    if (mod && k === 'y') { swapMask(false); return true; }
+    if (mod && k === 'a') { pushMask(); mask.fill(255); st.view = 'mask'; viewBtns(); draw(); toast('Đã chọn toàn bộ ảnh'); return true; }
+    if (!mod && (k === 'w' || k === 'b')) { st.tool = k === 'w' ? 'wand' : 'brush'; toolBtns(); return true; }
+    return false; };
   async function apply() {
     if (!mask.some(v => v)) { alert('Chưa chọn vùng bộ đồ.'); return; }
     syncMask(); const hiSrc = base.hi, mk = mkCanvas(hiSrc.width, hiSrc.height), mx = mk.getContext('2d'); mx.imageSmoothingQuality = 'high'; mx.drawImage(maskC, 0, 0, mk.width, mk.height);
@@ -963,6 +979,127 @@ async function fabricEditor(photoIndex, onDone) {
   }
   document.body.style.overflow = 'hidden'; document.body.append(dlg); draw();
 }
+
+/* ---------- Phím tắt kiểu Office: hoàn tác, làm lại, cắt, chép, dán, lưu ----------
+   Đang gõ trong ô chữ thì Ctrl+Z/Y/X/C/V/A là của ô chữ (trình duyệt tự lo). */
+const HIST = { past: [], future: [], last: null, timer: 0, lock: false };
+const snap = () => ({ spec: PS.spec ? JSON.stringify(PS.spec) : null, photos: [...PS.photos] });
+const sameSnap = (a, b) => a.spec === b.spec && a.photos.length === b.photos.length && a.photos.every((p, i) => p === b.photos[i]);
+function histCommit() {
+  clearTimeout(HIST.timer); if (HIST.lock) return;
+  const s = snap(); if (!HIST.last) { HIST.last = s; return; }
+  if (sameSnap(s, HIST.last)) return;
+  HIST.past.push(HIST.last); if (HIST.past.length > 100) HIST.past.shift(); HIST.future = []; HIST.last = s;
+}
+const histSoon = () => { if (HIST.lock) return; clearTimeout(HIST.timer); HIST.timer = setTimeout(histCommit, 350); };
+function histGo(back) {
+  histCommit();
+  const from = back ? HIST.past : HIST.future, to = back ? HIST.future : HIST.past;
+  if (!from.length) { toast(back ? 'Không còn gì để hoàn tác' : 'Không còn gì để làm lại'); return; }
+  to.push(HIST.last); const s = from.pop(); HIST.last = s; HIST.lock = true;
+  PS.spec = s.spec ? JSON.parse(s.spec) : null; PS.photos = [...s.photos];
+  photos().finally(() => setTimeout(() => { HIST.lock = false; }, 400));
+  toast(back ? '↶ Đã hoàn tác' : '↷ Đã làm lại');
+}
+
+let toastTimer;
+function toast(msg) {
+  let t = document.getElementById('toast');
+  if (!t) { t = el('div', { id: 'toast', role: 'status' }); document.body.append(t); }
+  t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+}
+
+const inEditor = () => !!(PS.spec && view.querySelector('.previewBox'));
+const finalCanvas = () => { const s = PS.spec; return renderSpec(s, PS.photos, PS.assets, EXPORT_W / FORMATS[s.format][0], true); };
+const toBlob = (c, type = 'image/png', q) => new Promise(ok => c.toBlob(ok, type, q));
+async function copyImage(canvas, msg) {
+  if (!navigator.clipboard || !window.ClipboardItem) { toast('Trình duyệt này không cho chép ảnh. Dùng Ctrl+S để tải.'); return false; }
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': toBlob(canvas) })]); toast(msg); return true; }
+  catch (e) { toast('Không chép được ảnh: ' + e.message); return false; }
+}
+async function saveNow() {
+  if (!inEditor()) { toast('Mở một mẫu rồi mới lưu được ảnh'); return; }
+  toast('Đang tạo ảnh...');
+  const s = PS.spec, c = finalCanvas(), blob = await toBlob(c, 'image/jpeg', .93); c.width = c.height = 0;
+  const src = PS.photos[s.main].name, a = el('a', { href: URL.createObjectURL(blob), download: `CherrySmock_${src.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_')}_${s.layout}_${s.theme}.jpg` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('💾 Đã tải ảnh (' + EXPORT_W + ' px)');
+}
+async function cutPhoto() {
+  if (!PS.photos.length) return;
+  const i = PS.spec ? PS.spec.main : PS.photos.length - 1, p = PS.photos[i];
+  await copyImage(p.hi, '');
+  histCommit(); PS.photos.splice(i, 1);
+  if (PS.spec) { if (!PS.photos.length) PS.spec = null; else { PS.spec.main = Math.min(i, PS.photos.length - 1); PS.spec.covers = []; } }
+  await photos(); histCommit(); toast(`✂ Đã cắt ảnh ${i + 1} (Ctrl+V để dán lại, Ctrl+Z để hoàn tác)`);
+}
+async function pasteFiles(files) {
+  const imgs = files.filter(f => f.type.startsWith('image/') || isHeic(f)); if (!imgs.length) return false;
+  if (PS.photos.length + imgs.length > 12) { toast('Tối đa 12 ảnh mỗi lần'); return true; }
+  try { for (const f of imgs) PS.photos.push(new Photo(f.name && f.name !== 'image.png' ? f.name : 'anh-dan-' + (PS.photos.length + 1) + '.png', await readPhoto(f))); }
+  catch (e) { toast(e.message); return true; }
+  await photos(); toast(`📋 Đã dán ${imgs.length} ảnh`); return true;
+}
+function nudge(dx, dy, dz) {
+  const s = PS.spec, t = s.trans[s.main];
+  if (dz) t.zoom = clamp(t.zoom + dz, 1, 3); else { t.px = clamp(t.px + dx, -1, 1); t.py = clamp(t.py + dy, -1, 1); }
+  photos();
+}
+
+const KEY_HELP = [
+  ['Ctrl + Z', 'Hoàn tác'], ['Ctrl + Y  /  Ctrl + Shift + Z', 'Làm lại'],
+  ['Ctrl + S', 'Tải ảnh đang chỉnh (JPG 1920 px)'], ['Ctrl + C', 'Chép ảnh đang chỉnh để dán vào Zalo, Messenger, Word...'],
+  ['Ctrl + X', 'Cắt ảnh gốc đang chọn khỏi danh sách (đã chép sẵn)'], ['Ctrl + V', 'Dán ảnh vừa chép / chụp màn hình vào danh sách'],
+  ['Ctrl + O', 'Chọn ảnh từ máy'], ['Delete', 'Bỏ miếng che mặt cuối'], ['Mũi tên', 'Dời ảnh (giữ Shift để dời nhanh)'],
+  ['+  /  −', 'Phóng to / thu nhỏ ảnh'], ['R', 'Đổi mẫu ngẫu nhiên 🎲'], ['Esc', 'Đóng hộp thoại / quay lại chọn mẫu'], ['F1 hoặc ?', 'Bảng phím tắt này'],
+  ['Trong hộp Thay vải', 'Ctrl+Z / Ctrl+Y: hoàn tác vùng chọn · Ctrl+A: chọn hết · W: đũa thần · B: cọ · Ctrl+V: dán ảnh vải · Ctrl+Enter: áp dụng · Esc: huỷ']];
+function showKeys() {
+  if (document.getElementById('keyHelp')) return;
+  const close = () => dlg.remove();
+  const dlg = el('div', { className: 'fxModal', id: 'keyHelp', role: 'dialog', 'aria-label': 'Phím tắt' },
+    el('div', { className: 'fxBody', style: 'max-width:560px;display:block' },
+      el('h3', { textContent: '⌨ Phím tắt' }),
+      el('table', { className: 'keys' }, ...KEY_HELP.map(([k, v]) => el('tr', {}, el('td', {}, el('kbd', { textContent: k })), el('td', { textContent: v })))),
+      el('p', { className: 'sub', textContent: 'Trên Mac dùng ⌘ thay cho Ctrl. Đang gõ trong ô chữ thì Ctrl+Z/X/C/V là của ô chữ.' }),
+      el('div', { className: 'bar' }, (() => { const b = el('button', { type: 'button', className: 'btn', textContent: 'Đóng' }); b.onclick = close; return b; })())));
+  dlg.onclick = e => { if (e.target === dlg) close(); };
+  document.body.append(dlg);
+}
+
+const typing = () => { const a = document.activeElement; return a && (a.isContentEditable || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'file', 'color'].includes(a.type))); };
+const textTyping = () => { const a = document.activeElement; return a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && ['text', 'search', 'tel', 'url', 'email', 'number', ''].includes(a.type))); };
+
+window.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  const help = document.getElementById('keyHelp');
+  if (help) { if (k === 'escape') { help.remove(); e.preventDefault(); } return; }
+  if (window.FX_KEYS && document.querySelector('.fxModal')) { if (window.FX_KEYS(e, mod, k)) e.preventDefault(); return; }
+  if (mod && k === 's') { e.preventDefault(); saveNow(); return; }
+  if (mod && k === 'o') { e.preventDefault(); document.getElementById('files')?.click(); return; }
+  if (textTyping() && mod && ['z', 'y', 'x', 'c', 'v', 'a'].includes(k)) return;   // để ô chữ tự xử lý
+  if (mod && k === 'z') { e.preventDefault(); histGo(!e.shiftKey); return; }
+  if (mod && k === 'y') { e.preventDefault(); histGo(false); return; }
+  if (mod && k === 'c') { if (getSelection().toString()) return; if (inEditor()) { e.preventDefault(); toast('Đang chép ảnh...'); copyImage(finalCanvas(), '📋 Đã chép ảnh — dán (Ctrl+V) vào Zalo, Messenger, Word...'); } return; }
+  if (mod && k === 'x') { if (getSelection().toString()) return; e.preventDefault(); cutPhoto(); return; }
+  if (mod || e.altKey || typing()) return;
+  if (k === 'f1' || e.key === '?') { e.preventDefault(); showKeys(); return; }
+  if (k === 'escape' && PS.spec) { e.preventDefault(); PS.spec = null; photos(); return; }
+  if (k === 'r' && PS.photos.length) { e.preventDefault(); randomize(); return; }
+  if (!inEditor()) return;
+  const st = e.shiftKey ? .1 : .02;
+  const map = { arrowleft: [st, 0], arrowright: [-st, 0], arrowup: [0, st], arrowdown: [0, -st] };
+  if (map[k]) { e.preventDefault(); nudge(...map[k], 0); return; }
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); nudge(0, 0, .1); return; }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); nudge(0, 0, -.1); return; }
+  if (k === 'delete' && PS.spec.covers.length) { e.preventDefault(); PS.spec.covers.pop(); photos(); toast('Đã bỏ miếng che cuối'); }
+});
+// Dán ảnh: lấy từ sự kiện paste (chạy được cả ảnh chụp màn hình, ảnh chép từ web)
+window.addEventListener('paste', async e => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (document.querySelector('.fxModal')) { if (window.FX_PASTE && files.length) { e.preventDefault(); window.FX_PASTE(files[0]); } return; }
+  if (textTyping() && !files.length) return;
+  if (files.length) { e.preventDefault(); await pasteFiles(files); }
+});
 
 </script>
 </body>

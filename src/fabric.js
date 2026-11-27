@@ -95,22 +95,25 @@ async function fabricEditor(photoIndex, onDone) {
     else cx.drawImage(applyFabric(src, maskC, st.fabric, st), 0, 0);
   }, 60); };
   const pt = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * w), Math.round((e.clientY - r.top) / r.height * h)]; };
-  let painting = false;
+  let painting = false, maskPast = [], maskFut = [];
+  const pushMask = () => { maskPast.push(mask.slice()); if (maskPast.length > 40) maskPast.shift(); maskFut = []; };
+  const swapMask = back => { const from = back ? maskPast : maskFut, to = back ? maskFut : maskPast; if (!from.length) { toast(back ? 'Không còn gì để hoàn tác' : 'Không còn gì để làm lại'); return; } to.push(mask.slice()); mask.set(from.pop()); st.view = 'mask'; viewBtns(); draw(); toast(back ? '↶ Đã hoàn tác vùng chọn' : '↷ Đã làm lại vùng chọn'); };
   cv.onpointerdown = e => { const [x0, y0] = pt(e); if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= h) return;
-    if (st.tool === 'wand') { magicWand(srcData, mask, w, h, x0, y0, st.tol, st.add); tidyMask(mask, w, h); st.view = 'mask'; viewBtns(); draw(); }
-    else { painting = true; cv.setPointerCapture(e.pointerId); brushAt(mask, w, h, x0, y0, st.brush, st.add); st.view = 'mask'; viewBtns(); draw(); } };
+    if (st.tool === 'wand') { pushMask(); magicWand(srcData, mask, w, h, x0, y0, st.tol, st.add); tidyMask(mask, w, h); st.view = 'mask'; viewBtns(); draw(); }
+    else { pushMask(); painting = true; cv.setPointerCapture(e.pointerId); brushAt(mask, w, h, x0, y0, st.brush, st.add); st.view = 'mask'; viewBtns(); draw(); } };
   cv.onpointermove = e => { if (!painting) return; const [x0, y0] = pt(e); brushAt(mask, w, h, x0, y0, st.brush, st.add); draw(); };
   cv.onpointerup = cv.onpointercancel = () => { painting = false; };
   const btn = (t, f, cls = 'btn line') => { const b = el('button', { type: 'button', className: cls, textContent: t }); b.onclick = f; return b; };
   const toolBar = el('div', { className: 'bar' }); const viewBar = el('div', { className: 'bar' });
   const toolBtns = () => toolBar.replaceChildren(...[['wand', '🪄 Đũa thần'], ['brush', '🖌 Cọ']].map(([k, t]) => { const b = btn(t, () => { st.tool = k; toolBtns(); }); b.setAttribute('aria-pressed', st.tool === k); return b; }),
     ...[[true, '+ Thêm vùng'], [false, '− Bớt vùng']].map(([k, t]) => { const b = btn(t, () => { st.add = k; toolBtns(); }); b.setAttribute('aria-pressed', st.add === k); return b; }),
-    btn('Xoá chọn', () => { mask.fill(0); draw(); }));
+    btn('Xoá chọn', () => { pushMask(); mask.fill(0); draw(); }));
   const viewBtns = () => viewBar.replaceChildren(...[['mask', 'Xem vùng chọn'], ['result', 'Xem kết quả']].map(([k, t]) => { const b = btn(t, () => { st.view = k; viewBtns(); draw(); }); b.setAttribute('aria-pressed', st.view === k); return b; }));
   toolBtns(); viewBtns();
   const fabricIn = el('input', { type: 'file', accept: 'image/*', id: 'fxFabric' });
   const fabricInfo = el('span', { className: 'sub', textContent: 'Chưa chọn vải — đang dùng màu.' });
-  fabricIn.onchange = async () => { const f = fabricIn.files[0]; if (!f) return; const im = await readPhoto(f); st.fabric = tileFabric(fitImage(im, 900)); st.fabricHi = tileFabric(fitImage(im, 2400)); st.fabricName = f.name; fabricInfo.textContent = 'Vải: ' + f.name; st.view = 'result'; viewBtns(); draw(); };
+  const setFabricFile = async f => { const im = await readPhoto(f); st.fabric = tileFabric(fitImage(im, 900)); st.fabricHi = tileFabric(fitImage(im, 2400)); st.fabricName = f.name; fabricInfo.textContent = 'Vải: ' + (f.name || 'ảnh dán'); st.view = 'result'; viewBtns(); draw(); };
+  fabricIn.onchange = () => { const f = fabricIn.files[0]; if (f) setFabricFile(f); };
   const fromPhotos = el('div', { className: 'bar' }, ...PS.photos.map((q, k) => k === photoIndex ? '' : btn('Lấy vải từ ảnh ' + (k + 1), () => { st.fabric = q.lo; st.fabricHi = q.hi; fabricInfo.textContent = 'Vải: ảnh ' + (k + 1); st.view = 'result'; viewBtns(); draw(); })));
   const color = el('input', { type: 'color', value: st.color }); color.oninput = () => { st.color = color.value; st.fabric = null; st.fabricHi = null; fabricInfo.textContent = 'Đang dùng màu ' + color.value; st.view = 'result'; viewBtns(); draw(); };
   const body = el('div', { className: 'fxBody' },
@@ -129,7 +132,16 @@ async function fabricEditor(photoIndex, onDone) {
       el('div', { className: 'bar' }, btn('Áp dụng vào ảnh', apply, 'btn'), btn('Huỷ', close), p.original ? btn('Trả về ảnh gốc', () => { PS.photos[photoIndex] = p.original; close(); onDone(); }) : ''),
       el('p', { className: 'sub', textContent: 'Ảnh đã thay vải chỉ dùng làm ảnh minh hoạ mẫu mới. Kiểm lại trước khi đăng; chi tiết dáng (cổ, đường smock) vẫn là của ảnh gốc.' })));
   const dlg = el('div', { className: 'fxModal', role: 'dialog', 'aria-label': 'Thay vải' }, body);
-  function close() { dlg.remove(); document.body.style.overflow = ''; }
+  function close() { dlg.remove(); document.body.style.overflow = ''; window.FX_KEYS = window.FX_PASTE = null; }
+  window.FX_PASTE = f => { setFabricFile(f).then(() => toast('📋 Đã dán ảnh vải')); };
+  window.FX_KEYS = (e, mod, k) => {
+    if (k === 'escape') { close(); return true; }
+    if (mod && k === 'enter') { apply(); return true; }
+    if (mod && k === 'z') { swapMask(!e.shiftKey); return true; }
+    if (mod && k === 'y') { swapMask(false); return true; }
+    if (mod && k === 'a') { pushMask(); mask.fill(255); st.view = 'mask'; viewBtns(); draw(); toast('Đã chọn toàn bộ ảnh'); return true; }
+    if (!mod && (k === 'w' || k === 'b')) { st.tool = k === 'w' ? 'wand' : 'brush'; toolBtns(); return true; }
+    return false; };
   async function apply() {
     if (!mask.some(v => v)) { alert('Chưa chọn vùng bộ đồ.'); return; }
     syncMask(); const hiSrc = base.hi, mk = mkCanvas(hiSrc.width, hiSrc.height), mx = mk.getContext('2d'); mx.imageSmoothingQuality = 'high'; mx.drawImage(maskC, 0, 0, mk.width, mk.height);
